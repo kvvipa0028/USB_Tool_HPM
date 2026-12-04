@@ -1,0 +1,32 @@
+# HPM SDK 1.13.0 CherryUSB dispatches MS OS 1.0 and 2.0 with if/else-if,
+# so registering both makes v2 unreachable. Its v1 property handler also
+# uses wValue as an unchecked array index. Route our vendor code through
+# the bounded, single-interface handler in usb_desc.c before those paths.
+# Generate only a build-local copy: never modify the installed HPM SDK.
+set(_usb_core "$ENV{HPM_SDK_BASE}/middleware/cherryusb/core/usbd_core.c")
+file(READ "${_usb_core}" _usb_core_source)
+set(_usb_anchor "static int usbd_vendor_request_handler(uint8_t busid, struct usb_setup_packet *setup, uint8_t **data, uint32_t *len)\n{\n")
+string(REPLACE "${_usb_anchor}" "" _usb_without_anchor "${_usb_core_source}")
+string(LENGTH "${_usb_core_source}" _usb_source_size)
+string(LENGTH "${_usb_without_anchor}" _usb_without_size)
+string(LENGTH "${_usb_anchor}" _usb_anchor_size)
+math(EXPR _usb_removed_size "${_usb_source_size} - ${_usb_without_size}")
+if(NOT _usb_removed_size EQUAL _usb_anchor_size)
+    message(FATAL_ERROR "CherryUSB vendor handler changed; review the usb_i2c MS OS compatibility patch")
+endif()
+set(_usb_hook "${_usb_anchor}    if (setup->bRequest == USB_I2C_WINUSB_VENDOR_CODE) {\n        return usb_i2c_msos_request(setup, data, len);\n    }\n")
+string(REPLACE "${_usb_anchor}" "${_usb_hook}" _usb_core_source "${_usb_core_source}")
+set(_usb_generated "${CMAKE_CURRENT_BINARY_DIR}/cherryusb/usbd_core.c")
+file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/cherryusb")
+file(WRITE "${_usb_generated}.in" "#include \"usb_i2c.h\"\n${_usb_core_source}")
+configure_file("${_usb_generated}.in" "${_usb_generated}" COPYONLY)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_usb_core}")
+get_target_property(_usb_sdk_sources ${HPM_SDK_LIB} SOURCES)
+list(FIND _usb_sdk_sources "${_usb_core}" _usb_source_index)
+if(_usb_source_index EQUAL -1)
+    message(FATAL_ERROR "CherryUSB core source not found in HPM SDK target")
+endif()
+list(REMOVE_AT _usb_sdk_sources ${_usb_source_index})
+list(APPEND _usb_sdk_sources "${_usb_generated}")
+set_property(TARGET ${HPM_SDK_LIB} PROPERTY SOURCES "${_usb_sdk_sources}")
+sdk_inc("${CMAKE_CURRENT_SOURCE_DIR}/src")

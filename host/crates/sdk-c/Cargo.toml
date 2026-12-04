@@ -1,0 +1,13 @@
+[package]
+name = "usb-bustool-c"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Thread-safe C99 ABI shared library for the HPM6360/HPM6260 USB multi-bus tool"
+
+[lib]
+name = "usb_bustool"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+usb-i2c = { path = "../usb-i2c" }

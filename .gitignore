@@ -1,0 +1,24 @@
+build/
+target/
+*.elf
+*.bin
+*.map
+*.hex
+.DS_Store
+__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/
+build-slot*/
+build-hpm*/
+
+# Ignore local validation outputs.
+/outputs/
+.mimosa/
+
+# KiCad local history, per-user UI state, locks and backups.
+/sch/.history/
+*.kicad_prl
+*.lck
+*-backups/
+fp-info-cache

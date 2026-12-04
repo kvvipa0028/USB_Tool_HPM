@@ -1,0 +1,58 @@
+name: Host checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  firmware-native:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Configure firmware native regression
+        run: cmake -S firmware/tests -B build/firmware-native -G Ninja
+      - name: Build strict C checks with sanitizers
+        run: cmake --build build/firmware-native
+      - name: Test protocol and portable firmware logic
+        run: ctest --test-dir build/firmware-native --output-on-failure
+      - name: Configure fault-injection peer native tests
+        run: cmake -S tools/siggen/tests -B build/siggen-native -G Ninja
+      - name: Build fault-injection peer checks with sanitizers
+        run: cmake --build build/siggen-native
+      - name: Test peer commands and fault state transitions
+        run: ctest --test-dir build/siggen-native --output-on-failure
+  host:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: host
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install stable Rust
+        run: rustup update stable --no-self-update
+      - name: Install Clippy
+        run: rustup component add clippy --toolchain stable
+      - name: Test host behavior and headless UI
+        run: cargo +stable test --workspace --all-targets --locked
+      - name: Check bridge, SDK, and GUI
+        run: cargo +stable clippy -p usb-i2c -p usb-i2c-gui -p usb-bustool-c --all-targets --locked -- -D warnings
+      - name: Build host release binaries
+        run: cargo +stable build --workspace --release --locked
+      - name: Build C SDK shared library
+        run: cargo +stable build -p usb-bustool-c --locked
+      - name: Test Python SDK offline contract
+        run: python -m unittest discover -s crates/sdk-py/tests -p "test_*.py"
+      - name: Test CLI report adapter
+        run: python -m unittest discover -s ../tools/hil -p "test_*.py"
+      - name: Check offline CLI contract
+        run: python ../tools/hil/run.py --mode offline --cli target/release/usb-i2c${{ runner.os == 'Windows' && '.exe' || '' }} --report target/p0-offline.json
+
+# No hardware claim: this job has no EVK, USB fixture, oscilloscope or HPM SDK.

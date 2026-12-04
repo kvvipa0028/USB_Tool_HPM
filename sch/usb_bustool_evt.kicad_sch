@@ -1,0 +1,255 @@
+(kicad_sch
+	(version 20231120)
+	(generator "eeschema")
+	(generator_version "10.0")
+	(uuid "b6d7d15d-2a7d-5cff-939f-9de1d185cc27")
+	(paper "A3")
+	(title_block
+		(title "USB_BUSTOOL EVT v1.2 — Top-Level Architecture & Hierarchy")
+		(date "2026-11")
+		(rev "EVT-1.2")
+		(company "USB_BUSTOOL")
+		(comment 1 "Top-Level Hierarchical Schematic (4 Sub-Sheets, 5 Pages Total)")
+		(comment 2 "HPM6360IPA | Compact 4L EVT | PCA9617A + TMUX1112 + CAN FD")
+	)
+	(lib_symbols)
+	(text "USB_BUSTOOL EVT v1.2 (HPM6360IPA 648MHz Single-Firmware USB2.0 HS Multi-Bus & CAN FD Tool)\nBoard Target: Compact 4-Layer Double-Sided SMT (~55 x 38 mm) | Digital Passives 0402 | Power Bulk 0603 | CAN Split 0805" (exclude_from_sim no) (at 22.86 22.86 0)
+		(effects
+			(font
+				(size 1.524 1.524)
+			)
+			(justify left)
+		)
+		(uuid "02a2d3a2-2914-536f-89f9-ee278ee2f1e6")
+	)
+	(text "Sub-Sheet Directory:" (exclude_from_sim no) (at 22.86 53.34 0)
+		(effects
+			(font
+				(size 1.524 1.524)
+			)
+			(justify left)
+		)
+		(uuid "78a1010f-00a7-58bc-b463-20c2a0ba2b99")
+	)
+	(text "USB Type-C (5.1k CC1/CC2) + TPD2E2U06\nL0: 500mA 0603 Fuse + PESD5V0S1BA\nL1: SY6280AAC (13.7k = 496mA, RCB)\nL2: SY8089AAAC (3.3V) -> Star Branches:\n    ME6211C18 (1.8V + PPTC)\n    TPS61023DRL (5.0V Boost w/ True Off)\nL3: TPS2553 x2 (210k=130mA) + SW1 4-Pos\nADC Sense: VREF_BUS & +5V_USB_PROT" (exclude_from_sim no) (at 35.56 85.09 0)
+		(effects
+			(font
+				(size 1.524 1.524)
+			)
+			(justify left)
+		)
+		(uuid "c516fc51-6af0-540e-9f27-91f957a53b09")
+	)
+	(text "U7 HPM6360IPA (eLQFP-144 + EP_VSS)\n  U7A: Power, DCDC (4.7uH->1.2V),\n       XPI0 Flash on PA00-PA05, 24MHz,\n       USB0 HS, BOOT0/1, JTAG, UART0,\n       PZ01 RESETN & PZ02 BOOT_KEY\n  U7B: I2C0, SPI3, UART1, PWM/CAP,\n       CAN1, LIN(UART2), 8xGPIO+8xDIR,\n       ADC0/2 Sense, 3x Status LED\n  U7C: 49x Unused GPIOs w/ NoConnect" (exclude_from_sim no) (at 220.98 85.09 0)
+		(effects
+			(font
+				(size 1.524 1.524)
+			)
+			(justify left)
+		)
+		(uuid "df2e0167-9691-5905-8038-eda6e49f6e0a")
+	)
+	(text "Block A (Always Populated):\n  PCA9617ADP (B=3.3V, A=VREF_BUS)\n  TMUX1112RSV (Active-HIGH NO switch)\n    -> Switchable 4.7k / 2.2k pull-ups\n  PESD5V0S1UL x2 + J2 JST-GH 4P\nBlock B (DNP-Trimmable):\n  TXU0304BQA (SPI3) + TXU0204BQA (UART/PWM)\n  8x SN74LXC1T45DCK (8x ind. DIR0..7)\n  4x TPD4E05U06DQA + J3 2x12 1.27mm" (exclude_from_sim no) (at 35.56 146.05 0)
+		(effects
+			(font
+				(size 1.524 1.524)
+			)
+			(justify left)
+		)
+		(uuid "b75ec604-6027-5d25-bac9-e18e4084f258")
+	)
+	(text "Block C (Compact Non-Isolated CAN FD):\n  TCAN1044VDRBRQ1 (VCC=5.0V, VIO=3.3V,\n    STB pulled HIGH -> Standby at reset)\n  ACT45B-510-2P CMC\n  Switchable Split 120R (60.4Rx2 + 4.7nF)\n  PESD2CAN + J4 3.81mm 3-Pin Terminal\nBlock C-LIN (Marked DNP Placeholder):\n  TJA1021xT on UART2 (PB26/PB27) + J5" (exclude_from_sim no) (at 220.98 146.05 0)
+		(effects
+			(font
+				(size 1.524 1.524)
+			)
+			(justify left)
+		)
+		(uuid "87730dd1-312c-50cc-9108-e45cce7f8347")
+	)
+	(text "POWER TREE & PROTECTION SUMMARY:\n1) USB Input Clamp: 0603 500mA Fast Fuse + PESD5V0S1BA\n2) USB Limit & RCB: SY6280AAC (RSET=13.7k 1% -> ~496mA, 2us)\n3) Main 3.3V Buck: SY8089AAAC (2.2uH, 200k//22pF + 44.2k -> 3.315V)\n4) Clean 5.0V Boost: TPS61023DRL (1.0uH, 147k + 20.0k -> 4.97V)\n5) 1.8V LDO: ME6211C18M5G + 100mA 0603 PPTC Fuse\n6) VREF_BUS Limit: TPS2553DBV x2 (210k -> 130mA) + SW1\n   /FAULT open-drain OR'd -> PB06 (VREF_FAULT_N)" (exclude_from_sim no) (at 22.86 223.52 0)
+		(effects
+			(font
+				(size 1.524 1.524)
+			)
+			(justify left)
+		)
+		(uuid "d90c823e-73a3-5015-a222-70fda2ef9197")
+	)
+	(text "DATASHEET & DNP BUILD VARIANTS (EVT v1.2):\n- Full Build: Core + Block A + Block B + Block C.\n- I2C-Only Build: Core + Block A; set Block B & Block C DNP.\n- Block C-LIN (U22, J5, R404-407, C405-406, D14): Always DNP.\n- Y2 (32.768kHz) & C124 (10pF Boost FF): DNP optional pads.\n- Verified Pin Corrections vs v1.1:\n  * HPM6360IPA XPI0 Flash -> PA00-PA05 (no PX pins on LQFP144)\n  * I2C Pull-Up Switch -> TMUX1112RSV (Active-HIGH, safe w/ 10k PD)\n  * 8x GPIO Shifter -> SN74LXC1T45DCK x8 (8x ind. DIR0..7)" (exclude_from_sim no) (at 210.82 220.98 0)
+		(effects
+			(font
+				(size 1.524 1.524)
+			)
+			(justify left)
+		)
+		(uuid "72067d91-641b-5764-bb66-5e9baa98fe41")
+	)
+	(rectangle (start 17.78 17.78) (end 401.32 33.02)
+		(stroke
+			(width 0.254)
+			(type dash)
+		)
+		(fill (type none)
+		)
+		(uuid "box-17.8-17.8-401.3-33.0")
+	)
+	(rectangle (start 17.78 187.96) (end 198.12 274.32)
+		(stroke
+			(width 0.254)
+			(type dash)
+		)
+		(fill (type none)
+		)
+		(uuid "box-17.8-188.0-198.1-274.3")
+	)
+	(rectangle (start 205.74 187.96) (end 401.32 256.54)
+		(stroke
+			(width 0.254)
+			(type dash)
+		)
+		(fill (type none)
+		)
+		(uuid "box-205.7-188.0-401.3-256.5")
+	)
+	(sheet
+		(at 30.48 58.42)
+		(size 175.26 53.34)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(fields_autoplaced yes)
+		(stroke
+			(width 0.254)
+			(type solid)
+		)
+		(fill (color 248 250 252 1)
+		)
+		(uuid "4912bfa6-9d21-5c34-bd6c-9ba830052987")
+		(property "Sheetname" "01_Power_USB"
+			(at 30.48 56.62 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Sheetfile" "01_power_usb.kicad_sch"
+			(at 30.48 113.96 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+	)
+	(sheet
+		(at 215.9 58.42)
+		(size 175.26 53.34)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(fields_autoplaced yes)
+		(stroke
+			(width 0.254)
+			(type solid)
+		)
+		(fill (color 248 250 252 1)
+		)
+		(uuid "57c557f4-26df-5d91-889e-085f4be45d1a")
+		(property "Sheetname" "02_MCU_Core"
+			(at 215.9 56.62 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Sheetfile" "02_mcu_core.kicad_sch"
+			(at 215.9 113.96 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+	)
+	(sheet
+		(at 30.48 119.38)
+		(size 175.26 53.34)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(fields_autoplaced yes)
+		(stroke
+			(width 0.254)
+			(type solid)
+		)
+		(fill (color 248 250 252 1)
+		)
+		(uuid "05821685-1c9d-52c1-9a6a-36df923a16e1")
+		(property "Sheetname" "03_I2C_Digital_FE"
+			(at 30.48 117.58 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Sheetfile" "03_i2c_digital_fe.kicad_sch"
+			(at 30.48 174.92 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+	)
+	(sheet
+		(at 215.9 119.38)
+		(size 175.26 53.34)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(fields_autoplaced yes)
+		(stroke
+			(width 0.254)
+			(type solid)
+		)
+		(fill (color 248 250 252 1)
+		)
+		(uuid "5c554971-2f19-5882-9a98-a1b535718af8")
+		(property "Sheetname" "04_CAN_LIN"
+			(at 215.9 117.58 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Sheetfile" "04_can_lin.kicad_sch"
+			(at 215.9 174.92 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+	)
+	(sheet_instances
+		(path "/" (page "1")
+		)
+		(path "/b6d7d15d-2a7d-5cff-939f-9de1d185cc27/4912bfa6-9d21-5c34-bd6c-9ba830052987" (page "2")
+		)
+		(path "/b6d7d15d-2a7d-5cff-939f-9de1d185cc27/57c557f4-26df-5d91-889e-085f4be45d1a" (page "3")
+		)
+		(path "/b6d7d15d-2a7d-5cff-939f-9de1d185cc27/05821685-1c9d-52c1-9a6a-36df923a16e1" (page "4")
+		)
+		(path "/b6d7d15d-2a7d-5cff-939f-9de1d185cc27/5c554971-2f19-5882-9a98-a1b535718af8" (page "5")
+		)
+	)
+)

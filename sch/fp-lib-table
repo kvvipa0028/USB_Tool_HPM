@@ -1,0 +1,4 @@
+(fp_lib_table
+  (version 7)
+  (lib (name "usb_bustool")(type "KiCad")(uri "${KIPRJMOD}/lib/usb_bustool.pretty")(options "")(descr "USB Bustool EVT project-local footprints"))
+)

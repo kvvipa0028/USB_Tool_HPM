@@ -1,0 +1,67 @@
+# KiCad Tools Project Specification
+# Format version: 1.0
+# =============================================================================
+
+kct_version: "1.0"
+
+project:
+  name: "USB BusTool EVT v1.2 (HPM6360)"
+  revision: "A"
+  created: 2026-12-01
+  author: ""
+
+intent:
+  summary: |
+    EVT main board: HPM6360 USB 2.0 HS bus tool (I2C, SPI, PWM/capture, GPIO, UART, CAN FD) on a 60 x 40 mm 4-layer board.
+
+requirements:
+  manufacturing:
+    target_fab: jlcpcb
+    layers:
+      preferred: 4
+
+# Design memory -- an append-only log of material design choices.
+# Record one with:
+#   kct spec decide project.kct --topic "..." --choice "..." --rationale "..."
+# Entries are only ever appended; existing entries are never rewritten.
+# (Distinct from `kct decisions`, which queries machine-recorded
+#  placement/routing rationale from the autorouter.)
+decisions:
+  - topic: Stackup
+    choice: JLC04161H-3313 4-layer 1.6 mm (L1 parts+signal, L2 GND, L3 power, L4 parts+signal)
+    rationale: ~0.1 mm L1-L2 prepreg gives ~0.14 mm 90 ohm USB pairs that match the 0.5 mm QFP pitch (closed-form
+      estimate; layer data to confirm in the JLC impedance calculator)
+    date: '2026-12-01'
+    phase: concept
+    alternatives:
+    - JLC04161H-7628
+  - topic: Board outline
+    choice: 60 x 40 mm rectangle, 4x M2 corner holes, connector layout A
+    rationale: Top-side courtyard fill ~65% vs 75% at 55 x 38; design-doc 5.1 right panel (J3+SW1+J4+SW4 >
+      58 mm) cannot fit a 40 mm edge
+    date: '2026-12-01'
+    phase: concept
+    alternatives:
+    - 55 x 38 mm
+    - 65 x 42 mm
+    - layout B
+  - topic: Fab tier
+    choice: 'jlcpcb (standard 4-layer: 0.1016 mm track/space, via >= 0.2/0.45 mm); U7 EP vias left open'
+    rationale: No via-in-pad fill needed for an EVT; jlcpcb-tier1 only if filled/capped EP vias are wanted
+    date: '2026-12-01'
+    phase: concept
+    alternatives:
+    - jlcpcb-tier1
+  - topic: Board outline (revised)
+    choice: 100 x 60 mm, 4x M2 corner holes, connector layout A, double-sided assembly kept
+    rationale: User decision 2026-12-01 after the 60 x 40 autoroute failed (77/180 nets, plan overflow 515);
+      100 x 60 cuts plan overflow to 241. Supersedes the 60 x 40 entry.
+    date: '2026-12-01'
+    phase: concept
+    alternatives:
+    - 60 x 40 mm
+    - 70 x 46 mm
+    - single-sided 100 x 60
+
+progress:
+  phase: concept

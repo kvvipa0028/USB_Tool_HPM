@@ -1,0 +1,15 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "usb-bustool"
+version = "0.1.0"
+description = "Python ctypes SDK for HPM6360/HPM6260 USB 2.0 HS multi-bus analyzer & UART/GPIO"
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.9"
+dependencies = []
+
+[tool.setuptools.packages.find]
+include = ["usb_bustool*"]
