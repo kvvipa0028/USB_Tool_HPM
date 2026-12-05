@@ -39,9 +39,24 @@
 #define UBT_PAYLOAD_MAX        (UBT_SLOT_SIZE - UBT_FW_HDR_SIZE)
 
 #define UBT_META_MAGIC         0x4D544255U /* 'U','B','T','M' little-endian */
-#define UBT_META_VERSION       1U
-#define UBT_META_SIZE          64U
+#define UBT_META_VERSION       2U
+#define UBT_META_SIZE          128U
 #define UBT_MAX_TRIAL_ATTEMPTS 3U
+
+/* Per-device Flash encryption mode & capability flags */
+#define UBT_ENC_MODE_NONE      0U
+#define UBT_ENC_MODE_EXIP_V1   1U
+
+#define UBT_ENC_FLAG_SLOT_A_ENC  0x01U
+#define UBT_ENC_FLAG_STAGING_ENC 0x02U
+#define UBT_ENC_FLAG_HW_KEYM     0x04U
+#define UBT_ENC_FLAG_OTP_MK      0x08U
+#define UBT_ENC_FLAG_EXIP_ACTIVE 0x10U
+
+#define UBT_OTP_SEC_PKH        0x01U
+#define UBT_OTP_SEC_EXIP0      0x02U
+#define UBT_OTP_SEC_JTAG_LOCK  0x04U
+#define UBT_OTP_SEC_LIFECYCLE  0x08U
 
 /* Boot modes reported by CMD_BOOT_INFO (0x60) */
 enum {
@@ -80,7 +95,9 @@ enum {
     UBT_ERR_BAD_OFFSET            = 21,
     UBT_ERR_NO_UPLOAD             = 22,
     UBT_ERR_NOT_VERIFIED          = 23,
-    UBT_ERR_EMPTY_SLOT            = 24
+    UBT_ERR_EMPTY_SLOT            = 24,
+    UBT_ERR_BINDING_MISMATCH      = 25,
+    UBT_ERR_CRYPTO_HW             = 26
 };
 
 /* Wire/flash 256-byte signed firmware header */
@@ -102,7 +119,7 @@ typedef struct {
     uint32_t header_crc32;
 } ubt_fw_header_t;
 
-/* 64-byte ping-pong boot metadata */
+/* 128-byte ping-pong boot metadata (v2 with per-device EXIP binding) */
 typedef struct {
     uint32_t magic;
     uint32_t format_version;
@@ -115,6 +132,14 @@ typedef struct {
     uint32_t active_ver_packed;
     uint32_t active_build_seq;
     uint8_t active_sha256[32];
+    uint8_t enc_mode;
+    uint8_t enc_flags;
+    uint8_t reserved0[2];
+    uint8_t slot_a_nonce[8];
+    uint8_t slot_b_nonce[8];
+    uint8_t slot_c_nonce[8];
+    uint8_t device_binding_tag[16];
+    uint8_t reserved1[20];
     uint32_t crc32;
 } ubt_boot_meta_t;
 
@@ -164,5 +189,11 @@ bool ubt_fw_image_sign(const uint8_t *payload,
 
 bool ubt_meta_decode(const uint8_t raw[UBT_META_SIZE], ubt_boot_meta_t *out);
 void ubt_meta_encode(const ubt_boot_meta_t *meta, uint8_t raw[UBT_META_SIZE]);
+
+void ubt_compute_binding_tag(const uint8_t dek_a[16],
+                             const ubt_boot_meta_t *meta,
+                             uint8_t out_tag[16]);
+void ubt_compute_key_fingerprint(const uint8_t dek_a[16], uint8_t out_fp[8]);
+bool ubt_consttime_eq(const uint8_t *a, const uint8_t *b, size_t len);
 
 #endif

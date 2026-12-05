@@ -6,7 +6,7 @@
 #include <string.h>
 
 _Static_assert(sizeof(ubt_fw_header_t) == UBT_FW_HDR_SIZE, "ubt_fw_header_t must be 256 bytes");
-_Static_assert(sizeof(ubt_boot_meta_t) == UBT_META_SIZE, "ubt_boot_meta_t must be 64 bytes");
+_Static_assert(sizeof(ubt_boot_meta_t) == UBT_META_SIZE, "ubt_boot_meta_t must be 128 bytes");
 
 /* Public key for fixed non-production dev test seed "USB_I2C_DEV_TEST_SIGNING_KEY_V1\0" */
 const uint8_t UBT_DEV_SIGN_PUBKEY[32] = {
@@ -199,6 +199,7 @@ bool ubt_fw_image_sign(const uint8_t *payload,
 
 bool ubt_meta_decode(const uint8_t raw[UBT_META_SIZE], ubt_boot_meta_t *out) {
     ubt_boot_meta_t m;
+    memset(&m, 0, sizeof(m));
     m.magic = rd32(raw + 0x00);
     m.format_version = rd32(raw + 0x04);
     m.seq = rd32(raw + 0x08);
@@ -210,7 +211,15 @@ bool ubt_meta_decode(const uint8_t raw[UBT_META_SIZE], ubt_boot_meta_t *out) {
     m.active_ver_packed = rd32(raw + 0x14);
     m.active_build_seq = rd32(raw + 0x18);
     memcpy(m.active_sha256, raw + 0x1C, 32U);
-    m.crc32 = rd32(raw + 0x3C);
+    m.enc_mode = raw[0x3C];
+    m.enc_flags = raw[0x3D];
+    memcpy(m.reserved0, raw + 0x3E, 2U);
+    memcpy(m.slot_a_nonce, raw + 0x40, 8U);
+    memcpy(m.slot_b_nonce, raw + 0x48, 8U);
+    memcpy(m.slot_c_nonce, raw + 0x50, 8U);
+    memcpy(m.device_binding_tag, raw + 0x58, 16U);
+    memcpy(m.reserved1, raw + 0x68, 20U);
+    m.crc32 = rd32(raw + 0x7C);
 
     if (m.magic != UBT_META_MAGIC || m.format_version != UBT_META_VERSION) return false;
     if (m.state > UBT_STATE_ROLLBACK_C_TO_A) return false;
@@ -233,5 +242,61 @@ void ubt_meta_encode(const ubt_boot_meta_t *meta, uint8_t raw[UBT_META_SIZE]) {
     wr32(raw + 0x14, meta->active_ver_packed);
     wr32(raw + 0x18, meta->active_build_seq);
     memcpy(raw + 0x1C, meta->active_sha256, 32U);
-    wr32(raw + 0x3C, ubt_crc32_ieee(raw, UBT_META_SIZE - 4U));
+    raw[0x3C] = meta->enc_mode;
+    raw[0x3D] = meta->enc_flags;
+    memcpy(raw + 0x40, meta->slot_a_nonce, 8U);
+    memcpy(raw + 0x48, meta->slot_b_nonce, 8U);
+    memcpy(raw + 0x50, meta->slot_c_nonce, 8U);
+    memcpy(raw + 0x58, meta->device_binding_tag, 16U);
+    wr32(raw + 0x7C, ubt_crc32_ieee(raw, UBT_META_SIZE - 4U));
+}
+
+void ubt_compute_binding_tag(const uint8_t dek_a[16],
+                             const ubt_boot_meta_t *meta,
+                             uint8_t out_tag[16]) {
+    static const uint8_t DOMAIN_TAG[11] = {
+        'U', 'B', 'T', '_', 'B', 'I', 'N', 'D', '_', 'V', '1'
+    };
+    uint8_t le_buf[13];
+    bridge_sha256_t sha;
+    bridge_sha256_init(&sha);
+    bridge_sha256_update(&sha, DOMAIN_TAG, sizeof(DOMAIN_TAG));
+    bridge_sha256_update(&sha, dek_a, 16U);
+    le_buf[0] = meta->enc_mode;
+    wr32(le_buf + 1U, meta->active_size);
+    wr32(le_buf + 5U, meta->active_ver_packed);
+    wr32(le_buf + 9U, meta->active_build_seq);
+    bridge_sha256_update(&sha, le_buf, sizeof(le_buf));
+    bridge_sha256_update(&sha, meta->active_sha256, 32U);
+    bridge_sha256_update(&sha, meta->slot_a_nonce, 8U);
+    bridge_sha256_update(&sha, meta->slot_b_nonce, 8U);
+    bridge_sha256_update(&sha, meta->slot_c_nonce, 8U);
+
+    uint8_t digest[32];
+    bridge_sha256_final(&sha, digest);
+    memcpy(out_tag, digest, 16U);
+    memset(digest, 0, sizeof(digest));
+}
+
+void ubt_compute_key_fingerprint(const uint8_t dek_a[16], uint8_t out_fp[8]) {
+    static const uint8_t DOMAIN_FP[9] = {
+        'U', 'B', 'T', '_', 'F', 'P', '_', 'V', '1'
+    };
+    bridge_sha256_t sha;
+    bridge_sha256_init(&sha);
+    bridge_sha256_update(&sha, DOMAIN_FP, sizeof(DOMAIN_FP));
+    bridge_sha256_update(&sha, dek_a, 16U);
+
+    uint8_t digest[32];
+    bridge_sha256_final(&sha, digest);
+    memcpy(out_fp, digest, 8U);
+    memset(digest, 0, sizeof(digest));
+}
+
+bool ubt_consttime_eq(const uint8_t *a, const uint8_t *b, size_t len) {
+    uint8_t diff = 0U;
+    for (size_t i = 0U; i < len; i++) {
+        diff |= (uint8_t)(a[i] ^ b[i]);
+    }
+    return diff == 0U;
 }

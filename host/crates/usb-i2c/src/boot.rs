@@ -114,6 +114,33 @@ impl From<u8> for BootState {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FlashEncMode {
+    None,
+    PerDeviceExipV1,
+    Unknown(u8),
+}
+
+impl FlashEncMode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::PerDeviceExipV1 => "per_device_exip_v1",
+            Self::Unknown(_) => "unknown",
+        }
+    }
+}
+
+impl From<u8> for FlashEncMode {
+    fn from(v: u8) -> Self {
+        match v {
+            0 => Self::None,
+            1 => Self::PerDeviceExipV1,
+            x => Self::Unknown(x),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BootDetail {
     None,
     RollbackMaxAttempts,
@@ -135,6 +162,8 @@ pub enum BootDetail {
     NoUpload,
     NotVerified,
     EmptySlot,
+    BindingMismatch,
+    CryptoHw,
     Unknown(u32),
 }
 
@@ -161,6 +190,8 @@ impl BootDetail {
             22 => Self::NoUpload,
             23 => Self::NotVerified,
             24 => Self::EmptySlot,
+            25 => Self::BindingMismatch,
+            26 => Self::CryptoHw,
             x => Self::Unknown(x),
         }
     }
@@ -187,6 +218,8 @@ impl BootDetail {
             Self::NoUpload => "no_upload",
             Self::NotVerified => "not_verified",
             Self::EmptySlot => "empty_slot",
+            Self::BindingMismatch => "binding_mismatch",
+            Self::CryptoHw => "crypto_hw",
             Self::Unknown(_) => "unknown",
         }
     }
@@ -262,6 +295,10 @@ pub struct BootInfo {
     pub running_version: String,
     pub running_ver_packed: u32,
     pub uid_hex: String,
+    pub flash_enc_mode: FlashEncMode,
+    pub flash_enc_flags: u8,
+    pub otp_security_flags: u8,
+    pub binding_fingerprint_hex: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -489,6 +526,10 @@ pub fn decode_info(d: &[u8]) -> Result<BootInfo, String> {
         running_version: format_ver(running_ver_packed),
         running_ver_packed,
         uid_hex: to_hex(&d[0x20..0x30]),
+        flash_enc_mode: FlashEncMode::from(d[0x34]),
+        flash_enc_flags: d[0x35],
+        otp_security_flags: d[0x36],
+        binding_fingerprint_hex: to_hex(&d[0x38..0x40]),
     })
 }
 
@@ -605,6 +646,20 @@ impl OfflineBootModel {
             running_version: format_ver(self.running_ver),
             running_ver_packed: self.running_ver,
             uid_hex: "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf".into(),
+            flash_enc_mode: if self.mode == BootMode::Standalone {
+                FlashEncMode::None
+            } else {
+                FlashEncMode::PerDeviceExipV1
+            },
+            flash_enc_flags: if self.mode == BootMode::Standalone {
+                0
+            } else if self.mode == BootMode::SlotApp {
+                0x17
+            } else {
+                0x07
+            },
+            otp_security_flags: 0,
+            binding_fingerprint_hex: "b1e2c3d4e5f60708".into(),
         }
     }
 
@@ -840,5 +895,33 @@ mod tests {
         model.chunk(256, &img6260[256..]).unwrap();
         model.finish().unwrap();
         model.commit().unwrap();
+        assert_eq!(model.info().flash_enc_mode, FlashEncMode::PerDeviceExipV1);
+        assert_eq!(model.info().flash_enc_flags, 0x07);
+        model.reboot(false).unwrap();
+        assert_eq!(model.info().flash_enc_flags, 0x17);
+    }
+
+    #[test]
+    fn decode_info_handles_legacy_and_encrypted_telemetry() {
+        let mut raw = [0u8; UBT_INFO_LEN];
+        raw[0x00] = 1; // Bootloader
+        raw[0x01] = 1; // Confirmed
+        let legacy = decode_info(&raw).unwrap();
+        assert_eq!(legacy.flash_enc_mode, FlashEncMode::None);
+        assert_eq!(legacy.flash_enc_flags, 0);
+        assert_eq!(legacy.binding_fingerprint_hex, "0000000000000000");
+
+        raw[0x04] = 25; // BindingMismatch
+        raw[0x34] = 1; // PerDeviceExipV1
+        raw[0x35] = 0x17;
+        raw[0x36] = 0x03;
+        raw[0x38..0x40].copy_from_slice(&[0xde, 0xad, 0xbe, 0xef, 0x11, 0x22, 0x33, 0x44]);
+        let enc = decode_info(&raw).unwrap();
+        assert_eq!(enc.last_error, BootDetail::BindingMismatch);
+        assert_eq!(enc.flash_enc_mode, FlashEncMode::PerDeviceExipV1);
+        assert_eq!(enc.flash_enc_flags, 0x17);
+        assert_eq!(enc.otp_security_flags, 0x03);
+        assert_eq!(enc.binding_fingerprint_hex, "deadbeef11223344");
+        assert_eq!(BootDetail::from_u32(26), BootDetail::CryptoHw);
     }
 }

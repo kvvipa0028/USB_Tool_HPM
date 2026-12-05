@@ -1,3 +1,4 @@
+#include "aes128.h"
 #include "boot_fake.h"
 #include "boot_hw.h"
 #include "boot_image.h"
@@ -104,6 +105,34 @@ static void test_rfc8032_ed25519(void) {
     assert(memcmp(dev_pub, UBT_DEV_SIGN_PUBKEY, 32U) == 0);
 }
 
+static void test_aes128_nist_vectors(void) {
+    /* FIPS-197 Appendix B: AES-128 single block */
+    uint8_t key[16], pt[16], ct[16], exp_ct[16];
+    unhex("2b7e151628aed2a6abf7158809cf4f3c", key, 16U);
+    unhex("3243f6a8885a308d313198a2e0370734", pt, 16U);
+    unhex("3925841d02dc09fbdc118597196a0b32", exp_ct, 16U);
+    bridge_aes128_encrypt_block(key, pt, ct);
+    assert(memcmp(ct, exp_ct, 16U) == 0);
+
+    /* NIST SP 800-38A F.5.1 CTR-AES128 with nonce[8] || 00000000 || blk_idx */
+    static const uint8_t nonce[8] = {0xF0U, 0xF1U, 0xF2U, 0xF3U, 0xF4U, 0xF5U, 0xF6U, 0xF7U};
+    uint8_t msg[73], enc[73], enc_chunked[73], dec[73];
+    for (uint32_t i = 0U; i < (uint32_t)sizeof(msg); i++) {
+        msg[i] = (uint8_t)(i * 7U + 3U);
+    }
+    bridge_aes128_ctr_xor(key, nonce, 0U, msg, enc, (uint32_t)sizeof(msg));
+    assert(memcmp(enc, msg, sizeof(msg)) != 0);
+
+    /* Encrypt/decrypt across unaligned offsets and verify exact match */
+    bridge_aes128_ctr_xor(key, nonce, 0U, msg, enc_chunked, 11U);
+    bridge_aes128_ctr_xor(key, nonce, 11U, msg + 11U, enc_chunked + 11U, 29U);
+    bridge_aes128_ctr_xor(key, nonce, 40U, msg + 40U, enc_chunked + 40U, 33U);
+    assert(memcmp(enc, enc_chunked, sizeof(msg)) == 0);
+
+    bridge_aes128_ctr_xor(key, nonce, 0U, enc, dec, (uint32_t)sizeof(msg));
+    assert(memcmp(dec, msg, sizeof(msg)) == 0);
+}
+
 static void make_dummy_payload(uint8_t *buf, uint32_t len, uint8_t tag) {
     memset(buf, tag, len);
     put32(buf, UBT_HPM_DFU_SIG);
@@ -198,29 +227,54 @@ static void test_upgrade_confirm_and_3boot_rollback(void) {
     assert(boot_proto_handle(CMD_BOOT_INFO, NULL, 0U, 64U, out, &out_len, &detail) == 0U);
     assert(out[1] == UBT_STATE_CONFIRMED);
 
+    /* Check BOOT_INFO reports EXIP v1, HW KEYM, and non-zero 8-byte key fingerprint */
+    assert(boot_proto_handle(CMD_BOOT_INFO, NULL, 0U, 64U, out, &out_len, &detail) == 0U);
+    assert(out[0x34] == UBT_ENC_MODE_EXIP_V1);
+    assert((out[0x35] & (UBT_ENC_FLAG_SLOT_A_ENC | UBT_ENC_FLAG_STAGING_ENC | UBT_ENC_FLAG_HW_KEYM)) ==
+           (UBT_ENC_FLAG_SLOT_A_ENC | UBT_ENC_FLAG_STAGING_ENC | UBT_ENC_FLAG_HW_KEYM));
+    uint8_t fp_acc = 0U;
+    for (uint32_t i = 0x38U; i < 0x40U; i++) fp_acc |= out[i];
+    assert(fp_acc != 0U);
+
     /* Reboot to Bootloader using stay flag -> stays cleanly even though CONFIRMED */
     assert(boot_proto_handle(CMD_BOOT_REBOOT, (const uint8_t *)"\x01", 1U, 0U, out, &out_len, &detail) == 0U);
     boot_fake_mode = UBT_MODE_BOOTLOADER;
     assert(boot_engine_startup() == BOOT_STARTUP_STAY);
+    assert(!boot_hw_exip_is_active());
 
     /* Upgrade to v0.7.1: BEGIN backs up v0.7.0 to Slot C BEFORE erasing Slot B */
     upload_signed_image(hdr1, pay1, sizeof(pay1));
 
+    /* All 3 flash slots must contain ciphertext (not plaintext, and no raw HPM! magic) */
+    assert(memcmp(&boot_fake_flash[UBT_SLOT_A_OFFSET], pay1, sizeof(pay1)) != 0);
+    assert(get32(&boot_fake_flash[UBT_SLOT_A_OFFSET]) != UBT_HPM_DFU_SIG);
+    assert(memcmp(&boot_fake_flash[UBT_SLOT_B_OFFSET + UBT_FW_HDR_SIZE], pay1, sizeof(pay1)) != 0);
+    assert(get32(&boot_fake_flash[UBT_SLOT_B_OFFSET + UBT_FW_HDR_SIZE]) != UBT_HPM_DFU_SIG);
+    assert(memcmp(&boot_fake_flash[UBT_SLOT_C_OFFSET + UBT_FW_HDR_SIZE], pay0, sizeof(pay0)) != 0);
+    assert(get32(&boot_fake_flash[UBT_SLOT_C_OFFSET + UBT_FW_HDR_SIZE]) != UBT_HPM_DFU_SIG);
+
     /* Simulate power-fail during COPY_B_TO_A: set state=COPY_B_TO_A and corrupt Slot A */
-    ubt_boot_meta_t m;
-    assert(ubt_meta_decode(&boot_fake_flash[UBT_META1_OFFSET], &m) ||
-           ubt_meta_decode(&boot_fake_flash[UBT_META0_OFFSET], &m));
+    ubt_boot_meta_t m, m_a, m_b;
+    bool va = ubt_meta_decode(&boot_fake_flash[UBT_META0_OFFSET], &m_a);
+    bool vb = ubt_meta_decode(&boot_fake_flash[UBT_META1_OFFSET], &m_b);
+    assert(va || vb);
+    m = (va && (!vb || m_a.seq >= m_b.seq)) ? m_a : m_b;
     m.seq += 10U;
     m.state = UBT_STATE_COPY_B_TO_A;
-    uint8_t mraw[64];
+    uint8_t mraw[UBT_META_SIZE];
     ubt_meta_encode(&m, mraw);
     boot_fake_set_meta_raw(0U, mraw);
     boot_fake_corrupt_byte(UBT_SLOT_A_OFFSET + 64U);
-    /* Power returns: Bootloader finishes COPY_B_TO_A -> enters TRIAL boot 1 of v0.7.1! */
+    /* Power returns: Bootloader finishes COPY_B_TO_A -> enters TRIAL boot 1 of v0.7.1 with EXIP! */
     assert(boot_engine_startup() == BOOT_STARTUP_JUMP_APP);
-    assert(memcmp(&boot_fake_flash[UBT_SLOT_A_OFFSET], pay1, sizeof(pay1)) == 0);
+    assert(boot_hw_exip_is_active());
+    uint8_t rb[4096];
+    assert(boot_hw_flash_read(UBT_SLOT_A_OFFSET, rb, sizeof(rb)));
+    assert(memcmp(rb, pay1, sizeof(pay1)) == 0);
+    assert(memcmp(&boot_fake_flash[UBT_SLOT_A_OFFSET], pay1, sizeof(pay1)) != 0);
     assert(boot_proto_handle(CMD_BOOT_INFO, NULL, 0U, 64U, out, &out_len, &detail) == 0U);
     assert(out[1] == UBT_STATE_TRIAL && out[2] == 1U && out[6] == 1U);
+    assert((out[0x35] & UBT_ENC_FLAG_EXIP_ACTIVE) != 0U);
 
     /* Boot 2 & Boot 3 WITHOUT confirm */
     assert(boot_engine_startup() == BOOT_STARTUP_JUMP_APP);
@@ -230,7 +284,10 @@ static void test_upgrade_confirm_and_3boot_rollback(void) {
 
     /* Boot 4: attempts == 3 >= max -> AUTOMATIC ROLLBACK C -> A to v0.7.0! */
     assert(boot_engine_startup() == BOOT_STARTUP_JUMP_APP);
-    assert(memcmp(&boot_fake_flash[UBT_SLOT_A_OFFSET], pay0, sizeof(pay0)) == 0);
+    assert(boot_hw_exip_is_active());
+    assert(boot_hw_flash_read(UBT_SLOT_A_OFFSET, rb, sizeof(rb)));
+    assert(memcmp(rb, pay0, sizeof(pay0)) == 0);
+    assert(memcmp(&boot_fake_flash[UBT_SLOT_A_OFFSET], pay0, sizeof(pay0)) != 0);
     assert(boot_proto_handle(CMD_BOOT_INFO, NULL, 0U, 64U, out, &out_len, &detail) == 0U);
     assert(out[1] == UBT_STATE_CONFIRMED);
     assert(out[4] == UBT_ERR_ROLLBACK_MAX_ATTEMPTS);
@@ -274,12 +331,77 @@ static void test_cross_target_rejection(void) {
     assert(detail == UBT_ERR_BAD_TARGET);
 }
 
+static void test_flash_transplant_rejected(void) {
+    boot_fake_reset();
+    boot_proto_init();
+
+    static uint8_t pay[4096];
+    uint8_t hdr[UBT_FW_HDR_SIZE];
+    make_dummy_payload(pay, sizeof(pay), 0x33U);
+    assert(ubt_fw_image_sign(pay, sizeof(pay), 0U, 7U, 5U, 10U, DEV_SEED, hdr));
+    upload_signed_image(hdr, pay, sizeof(pay));
+
+    /* Board A boots and confirms normally */
+    assert(boot_engine_startup() == BOOT_STARTUP_JUMP_APP);
+    assert(boot_hw_exip_is_active());
+    uint8_t out[64];
+    uint16_t out_len = 0U;
+    uint32_t detail = 0U;
+    assert(boot_proto_handle(CMD_BOOT_CONFIRM, NULL, 0U, 0U, out, &out_len, &detail) == 0U);
+    assert(boot_proto_handle(CMD_BOOT_INFO, NULL, 0U, 64U, out, &out_len, &detail) == 0U);
+    uint8_t fp_a[8];
+    memcpy(fp_a, out + 0x38, 8U);
+
+    /* Move exact raw Flash image to Board B (different UID + HW secret) */
+    uint8_t uid_b[16], sec_b[16];
+    for (uint8_t i = 0U; i < 16U; i++) {
+        uid_b[i] = (uint8_t)(0xB0U + i);
+        sec_b[i] = (uint8_t)(0x70U + i);
+    }
+    boot_fake_set_device(uid_b, sec_b);
+    boot_proto_init();
+
+    /* Startup MUST stay in Bootloader, EXIP disabled, BOOT_INFO reports BINDING_MISMATCH */
+    assert(boot_engine_startup() == BOOT_STARTUP_STAY);
+    assert(!boot_hw_exip_is_active());
+    assert(boot_proto_handle(CMD_BOOT_INFO, NULL, 0U, 64U, out, &out_len, &detail) == 0U);
+    assert(out[0x04] == UBT_ERR_BINDING_MISMATCH);
+    assert(memcmp(out + 0x38, fp_a, 8U) != 0);
+
+    /* Even if attacker forges Board B binding tag in Meta, Slot A/C decryption produces garbage and stays! */
+    uint8_t dek_a_b[16], dek_stg_b[16], flags_b = 0U;
+    boot_hw_derive_device_keys(dek_a_b, dek_stg_b, &flags_b);
+    ubt_boot_meta_t m0, m1, m;
+    bool v0 = ubt_meta_decode(&boot_fake_flash[UBT_META0_OFFSET], &m0);
+    bool v1 = ubt_meta_decode(&boot_fake_flash[UBT_META1_OFFSET], &m1);
+    assert(v0 || v1);
+    m = (v0 && (!v1 || m0.seq >= m1.seq)) ? m0 : m1;
+    ubt_compute_binding_tag(dek_a_b, &m, m.device_binding_tag);
+    uint8_t mraw[UBT_META_SIZE];
+    ubt_meta_encode(&m, mraw);
+    boot_fake_set_meta_raw(0U, mraw);
+    boot_fake_set_meta_raw(1U, mraw);
+    boot_proto_init();
+    assert(boot_engine_startup() == BOOT_STARTUP_STAY);
+    assert(!boot_hw_exip_is_active());
+
+    /* Rightful owner on Board B can re-flash a valid signed .ubtfw via USB and boot cleanly */
+    upload_signed_image(hdr, pay, sizeof(pay));
+    assert(boot_engine_startup() == BOOT_STARTUP_JUMP_APP);
+    assert(boot_hw_exip_is_active());
+    uint8_t rb[4096];
+    assert(boot_hw_flash_read(UBT_SLOT_A_OFFSET, rb, sizeof(rb)));
+    assert(memcmp(rb, pay, sizeof(pay)) == 0);
+}
+
 int main(void) {
     test_sha256_vectors();
+    test_aes128_nist_vectors();
     test_rfc8032_ed25519();
     test_flash_write_guard();
     test_upgrade_confirm_and_3boot_rollback();
     test_cross_target_rejection();
+    test_flash_transplant_rejected();
     printf("test_boot_protocol: all tests passed!\n");
     return 0;
 }

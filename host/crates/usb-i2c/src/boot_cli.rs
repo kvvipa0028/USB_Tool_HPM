@@ -50,6 +50,10 @@ fn info_json(i: &BootInfo) -> Value {
         "meta_seq": i.meta_seq,
         "running_version": i.running_version,
         "uid_hex": i.uid_hex,
+        "flash_enc_mode": i.flash_enc_mode.as_str(),
+        "flash_enc_flags": i.flash_enc_flags,
+        "otp_security_flags": i.otp_security_flags,
+        "binding_fingerprint_hex": i.binding_fingerprint_hex,
     })
 }
 

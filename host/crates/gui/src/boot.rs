@@ -6,7 +6,10 @@
 use std::path::PathBuf;
 
 use eframe::egui;
-use usb_i2c::boot::{verify_image, BootDetail, BootInfo, BootMode, BootState, FwHeader, DEV_SIGN_PUBKEY};
+use usb_i2c::boot::{
+    verify_image, BootDetail, BootInfo, BootMode, BootState, FlashEncMode, FwHeader,
+    DEV_SIGN_PUBKEY,
+};
 
 use crate::theme;
 use crate::widgets::{self, Tone};
@@ -472,6 +475,43 @@ fn right_column(ui: &mut egui::Ui, state: &mut Boot) {
                     false,
                 );
                 widgets::kv(ui, "芯片编号", &info.uid_hex, t.muted, true);
+                let fp_short = if info.binding_fingerprint_hex.len() >= 8 {
+                    &info.binding_fingerprint_hex[..8]
+                } else {
+                    info.binding_fingerprint_hex.as_str()
+                };
+                let otp_tag = if info.otp_security_flags == 0 {
+                    "未写入"
+                } else {
+                    "已配置"
+                };
+                let (enc_text, enc_color) = match info.flash_enc_mode {
+                    FlashEncMode::PerDeviceExipV1 => {
+                        let active_tag = if (info.flash_enc_flags & 0x10) != 0 {
+                            " · EXIP实时解密中"
+                        } else {
+                            ""
+                        };
+                        let keym_tag = if (info.flash_enc_flags & 0x04) != 0 {
+                            "KEYM"
+                        } else {
+                            "UID"
+                        };
+                        (
+                            format!(
+                                "一机一密 ({keym_tag}) · 标识 {fp_short}… · OTP {otp_tag}{active_tag}"
+                            ),
+                            if info.last_error == BootDetail::BindingMismatch {
+                                t.red
+                            } else {
+                                t.green
+                            },
+                        )
+                    }
+                    FlashEncMode::None => ("未启用 (独立应用 / 旧固件)".into(), t.muted),
+                    FlashEncMode::Unknown(v) => (format!("未知 ({v})"), t.amber),
+                };
+                widgets::kv(ui, "Flash 加密", &enc_text, enc_color, false);
             } else {
                 widgets::muted(
                     ui,
@@ -593,6 +633,8 @@ fn detail_label(detail: BootDetail) -> &'static str {
     match detail {
         BootDetail::None => "正常",
         BootDetail::RollbackMaxAttempts => "超过试用次数已回滚",
+        BootDetail::BindingMismatch => "芯片绑定不匹配（换板 Flash 已禁止）",
+        BootDetail::CryptoHw => "硬件加解密异常",
         other => other.as_str(),
     }
 }
